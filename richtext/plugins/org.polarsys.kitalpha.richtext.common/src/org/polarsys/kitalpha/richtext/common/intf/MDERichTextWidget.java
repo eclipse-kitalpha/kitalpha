@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2023 Thales Global Services S.A.S.
+ * Copyright (c) 2017, 2026 Thales Global Services S.A.S.
  *  This program and the accompanying materials are made available under the
  *  terms of the Eclipse Public License 2.0 which is available at
  *  http://www.eclipse.org/legal/epl-2.0
@@ -149,6 +149,19 @@ public interface MDERichTextWidget extends PropertyChangeListener {
 	 * Save the content of the property (feature) binded to this widget
 	 */
 	void saveContent();
+
+	/**
+	 * Capture the current binding and save strategy for the supplied HTML without
+	 * reading that content back from the browser. Both this method and the returned
+	 * operation must run on the UI thread, as checking editability can access the browser.
+	 * The operation saves the captured binding even if the widget has since been rebound.
+	 * If the binding is still current, it may reload the widget and access the browser.
+	 * Loading, read-only or unbound widgets return a no-op operation.
+	 *
+	 * @param editorText the HTML content, or {@code null} when unavailable
+	 * @return the captured save operation
+	 */
+	Runnable createSaveOperation(String editorText);
 
 	/**
 	 * Set a custom save strategy. This strategy will be called by saveContent() to
