@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2024 Thales Global Services S.A.S. and others
+ * Copyright (c) 2017, 2026 Thales Global Services S.A.S. and others
  *  This program and the accompanying materials are made available under the
  *  terms of the Eclipse Public License 2.0 which is available at
  *  http://www.eclipse.org/legal/epl-2.0
@@ -47,6 +47,16 @@ import org.xml.sax.helpers.DefaultHandler;
  *
  */
 public class ListenerInstaller {
+
+	private boolean usesEdge(MDENebulaBasedRichTextWidget widget) {
+		return "edge".equals(widget.getBrowser().getBrowserType()); //$NON-NLS-1$
+	}
+
+	private Runnable captureSave(MDENebulaBasedRichTextWidget widget, Object[] arguments) {
+		String text = arguments != null && arguments.length > 0 && arguments[0] instanceof String
+				? (String) arguments[0] : null;
+		return widget.createSaveOperation(text);
+	}
 
 	/**
 	 * Creates all the Java listeners for the current widget. In order to bind the listeners to the rich text widget,
@@ -330,7 +340,9 @@ public class ListenerInstaller {
 		new BrowserFunction(widget.getBrowser(), "saveContent") { //$NON-NLS-1$
 			@Override
 			public Object function(Object[] arguments) {
-				if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
+				if (usesEdge(widget)) {
+					widget.getBrowser().getDisplay().asyncExec(captureSave(widget, arguments));
+				} else if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
 					Display.getCurrent().asyncExec(new Runnable() {
 
 						@Override
@@ -357,7 +369,7 @@ public class ListenerInstaller {
 		StringBuilder script = new StringBuilder();
 
 		script.append("CKEDITOR.instances.editor.on('blur', function () {");
-		script.append("saveContent();");
+		script.append(usesEdge(widget) ? "saveContent(CKEDITOR.instances.editor.getData());" : "saveContent();");
 		script.append("});");
 
 		if (!widget.executeScript(script.toString())) {
@@ -417,7 +429,12 @@ public class ListenerInstaller {
 		new BrowserFunction(widget.getBrowser(), "onChangeEvent") { //$NON-NLS-1$
 			@Override
 			public Object function(Object[] arguments) {
-				if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
+				if (usesEdge(widget)) {
+					if (!widget.isDirtyStateUpdated()) {
+						Runnable save = captureSave(widget, arguments);
+						widget.getBrowser().getDisplay().asyncExec(() -> saveOnChange(save));
+					}
+				} else if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
 					Display.getCurrent().asyncExec(new Runnable() {
 
 						@Override
@@ -439,8 +456,15 @@ public class ListenerInstaller {
 					// But, by design we can not ensure that.
 					// So we ensure that we prevent further saveContent only if the saveContent is triggered by the
 					// edition.
-					widgetSaveTriggeredByContentChangeDetection[0] = true;
-					widget.saveContent();
+					saveOnChange(widget::saveContent);
+				}
+			}
+
+			private void saveOnChange(Runnable save) {
+				widgetSaveTriggeredByContentChangeDetection[0] = true;
+				try {
+					save.run();
+				} finally {
 					widgetSaveTriggeredByContentChangeDetection[0] = false;
 				}
 			}
@@ -458,7 +482,7 @@ public class ListenerInstaller {
 		StringBuilder script = new StringBuilder();
 
 		script.append("CKEDITOR.instances.editor.on('change', function () {");
-		script.append("onChangeEvent();");
+		script.append(usesEdge(widget) ? "onChangeEvent(CKEDITOR.instances.editor.getData());" : "onChangeEvent();");
 		script.append("});");
 
 		if (!widget.executeScript(script.toString())) {
