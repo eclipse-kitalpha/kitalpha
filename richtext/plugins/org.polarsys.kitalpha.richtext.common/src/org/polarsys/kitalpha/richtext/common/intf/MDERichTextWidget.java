@@ -151,6 +151,16 @@ public interface MDERichTextWidget extends PropertyChangeListener {
 	void saveContent();
 
 	/**
+	 * Capture the current binding and save strategy without reading the browser.
+	 * The returned operation can be executed after the browser callback returns.
+	 * Loading, read-only or unbound widgets return a no-op operation.
+	 *
+	 * @param editorText the HTML content, or {@code null} when unavailable
+	 * @return the captured save operation
+	 */
+	Runnable createSaveOperation(String editorText);
+
+	/**
 	 * Set a custom save strategy. This strategy will be called by saveContent() to
 	 * store the value in the feature
 	 * 

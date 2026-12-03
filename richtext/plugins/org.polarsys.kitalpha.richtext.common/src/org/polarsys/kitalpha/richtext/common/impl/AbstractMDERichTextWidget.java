@@ -116,28 +116,35 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 		// getSaveStrategy().save(...) is called again.
 		if (!isLoading()) {
 			areNotNull(getElement(), getFeature());
-			String text = getText();
+			createSaveOperation(getText()).run();
+		}
+	}
 
-			if (text != null && isEditable()) {
-				text = ImageManagerProvider.getImageManager().convertToOriginalPathFromPathUsedForHtml(getElement(),
-						text);
-
-				Object currentValue = getElement().eGet(getFeature());
-				if (text != null && !text.equals(currentValue)) {
-					getSaveStrategy().save(text, getElement(), getFeature());
-
-					// A precommit listener will update the base64 string to a path to a new
-					// image. So the string may be changed during save.
-					Object newValue = getElement().eGet(getFeature());
+	@Override
+	public final Runnable createSaveOperation(String editorText) {
+		if (isLoading() || editorText == null || owner == null || feature == null || !isEditable()) {
+			return () -> { };
+		}
+		final EObject savedOwner = owner;
+		final EStructuralFeature savedFeature = feature;
+		final SaveStrategy savedStrategy = getSaveStrategy();
+		return () -> {
+			String text = ImageManagerProvider.getImageManager()
+					.convertToOriginalPathFromPathUsedForHtml(savedOwner, editorText);
+			Object currentValue = savedOwner.eGet(savedFeature);
+			if (text != null && !text.equals(currentValue)) {
+				savedStrategy.save(text, savedOwner, savedFeature);
+				// Saving images may replace base64 data with a resource path.
+				// Never reload or notify a widget which has since been rebound.
+				if (owner == savedOwner && feature == savedFeature && getSaveStrategy() == savedStrategy) {
+					Object newValue = savedOwner.eGet(savedFeature);
 					if (currentValue != newValue) {
 						loadContent();
 					}
-
-					// Notifies listeners that the save has been done
 					firePropertyChangeEvent(new PropertyChangeEvent(this, WIDGET_SAVED_PROP, null, null));
 				}
 			}
-		}
+		};
 	}
 
 	@Override
