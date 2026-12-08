@@ -15,6 +15,7 @@ import java.beans.PropertyChangeEvent;
 import java.net.URL;
 import java.util.Map;
 
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.nebula.widgets.richtext.RichTextEditor;
@@ -353,8 +354,19 @@ public class MDENebulaBasedRichTextWidgetImpl extends BrowserBasedMDERichTextWid
 
 	@Override
 	public void updateEditor() {
-		if (isReady()) {
-			editor.updateEditor();
+		if (isReady() && !editor.isDisposed()) {
+			Browser browser = getBrowser();
+			if (browser == null || browser.isDisposed()) {
+				return;
+			}
+			// Edge is the default Windows backend in the Eclipse 2025-09 target.
+			// Avoid nested toolbar evaluation there while retaining the existing
+			// Linux WebKitGTK compatibility path.
+			if (Platform.OS_WIN32.equals(Platform.getOS()) && configuration instanceof MDENebulaRichTextConfiguration) {
+				((MDENebulaRichTextConfiguration) configuration).updateEditorWithCustomToolbar();
+			} else {
+				editor.updateEditor();
+			}
 		}
 	}
 
