@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2024 Thales Global Services S.A.S. and others
+ * Copyright (c) 2017, 2026 Thales Global Services S.A.S. and others
  *  This program and the accompanying materials are made available under the
  *  terms of the Eclipse Public License 2.0 which is available at
  *  http://www.eclipse.org/legal/epl-2.0
@@ -16,8 +16,11 @@ import java.net.URL;
 
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.nebula.widgets.richtext.toolbar.ToolbarButton;
+import org.eclipse.swt.browser.Browser;
 import org.eclipse.swt.widgets.Display;
+import org.polarsys.kitalpha.richtext.common.intf.BrowserBasedMDERichTextWidget;
 import org.polarsys.kitalpha.richtext.common.intf.MDERichTextWidget;
+import org.polarsys.kitalpha.richtext.nebula.widget.MDENebulaBasedRichTextWidget;
 
 /**
  * 
@@ -43,7 +46,22 @@ public class MDEToolbarItem extends ToolbarButton {
 	
 	@Override
 	public final Object execute() {
-		if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
+		Browser browser = richText instanceof BrowserBasedMDERichTextWidget
+				? ((BrowserBasedMDERichTextWidget) richText).getBrowser() : null;
+		if (browser != null && browser.isDisposed()) {
+			return super.execute();
+		}
+		if (browser != null && Platform.OS_WIN32.equals(Platform.getOS())) {
+			// Let the browser callback return before executing the handler.
+			// Handlers can evaluate JavaScript or open another editor, which can
+			// freeze the Edge backend when executed inside the callback.
+			browser.getDisplay().asyncExec(() -> {
+				if (!browser.isDisposed() && (!(richText instanceof MDENebulaBasedRichTextWidget)
+						|| !((MDENebulaBasedRichTextWidget) richText).isEditorDisposed())) {
+					executeHandler();
+				}
+			});
+		} else if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
 			Display.getCurrent().asyncExec(new Runnable() {
 
 				@Override
@@ -53,7 +71,7 @@ public class MDEToolbarItem extends ToolbarButton {
 			});
 		} else {
 				executeHandler();
-				}
+		}
 		return super.execute();
 	}
 	

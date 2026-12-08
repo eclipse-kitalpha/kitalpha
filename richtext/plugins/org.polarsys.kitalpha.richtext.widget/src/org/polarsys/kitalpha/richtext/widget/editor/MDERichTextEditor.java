@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2023 Thales Global Services S.A.S.
+ * Copyright (c) 2017, 2026 Thales Global Services S.A.S.
  *  This program and the accompanying materials are made available under the
  *  terms of the Eclipse Public License 2.0 which is available at
  *  http://www.eclipse.org/legal/epl-2.0
@@ -195,6 +195,10 @@ public class MDERichTextEditor extends EditorPart
 
 			@Override
 			public ISelection getSelection() {
+				// Selection can be requested before createPartControl initializes the widget.
+				if (widget == null) {
+					return StructuredSelection.EMPTY;
+				}
 				EObject modelElement = widget.getElement();
 				return (null != modelElement) ? new StructuredSelection(modelElement) : StructuredSelection.EMPTY;
 			}
@@ -276,7 +280,9 @@ public class MDERichTextEditor extends EditorPart
 
 		super.dispose();
 		unregisterResourceSetListener();
-		widget.dispose();
+		if (widget != null) {
+			widget.dispose();
+		}
 
 		PlatformUI.getWorkbench().removeWorkbenchListener(closeListener);
 		ResourcesPlugin.getWorkspace().removeResourceChangeListener(resourceChangeListener);
@@ -286,6 +292,9 @@ public class MDERichTextEditor extends EditorPart
 
 		boolean disposeResourceSetListener = true;
 
+		if (widget == null) {
+			return;
+		}
 		EObject element = widget.getElement();
 		TransactionalEditingDomain editingDomain = TransactionUtil.getEditingDomain(element);
 

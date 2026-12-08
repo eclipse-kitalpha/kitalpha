@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2023 Thales Global Services S.A.S.
+ * Copyright (c) 2017, 2026 Thales Global Services S.A.S.
  *  This program and the accompanying materials are made available under the
  *  terms of the Eclipse Public License 2.0 which is available at
  *  http://www.eclipse.org/legal/epl-2.0
@@ -407,7 +407,9 @@ public class MDENebulaBasedRichTextWidgetImpl extends BrowserBasedMDERichTextWid
 	@Override
 	public void dispose() {
 		super.dispose();
-		editor.dispose();
+		if (!editor.isDisposed()) {
+			editor.dispose();
+		}
 	}
 
 	@Override
