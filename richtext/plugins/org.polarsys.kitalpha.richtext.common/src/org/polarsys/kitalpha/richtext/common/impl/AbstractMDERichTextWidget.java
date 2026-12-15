@@ -13,6 +13,7 @@ package org.polarsys.kitalpha.richtext.common.impl;
 
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
+import java.util.Objects;
 
 import org.eclipse.core.runtime.Assert;
 import org.eclipse.emf.ecore.EObject;
@@ -41,6 +42,8 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 	private EStructuralFeature feature;
 
 	private SaveStrategy saveStrategy;
+
+	private long bindingGeneration;
 
 	public static final String WIDGET_SAVED_PROP = "widgetSaved";
 
@@ -86,6 +89,7 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
       }			
 		}
 
+		bindingGeneration++;
 		this.owner = owner;
 		this.feature = feature;
 
@@ -116,37 +120,65 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 		// getSaveStrategy().save(...) is called again.
 		if (!isLoading()) {
 			areNotNull(getElement(), getFeature());
-			createSaveOperation(getText()).run();
+			captureSave(getText(), false).run();
 		}
 	}
 
 	@Override
 	public final Runnable createSaveOperation(String editorText) {
-		if (isLoading() || editorText == null || owner == null || feature == null || !isEditable()) {
+		return captureSave(editorText, true);
+	}
+
+	private Runnable captureSave(String editorText, boolean fromBrowserCallback) {
+		if (isLoading() || editorText == null || owner == null || feature == null
+				|| !(fromBrowserCallback ? isEditableForBrowserSave() : isEditable())) {
 			return () -> { };
 		}
 		final EObject savedOwner = owner;
 		final EStructuralFeature savedFeature = feature;
 		final SaveStrategy savedStrategy = getSaveStrategy();
+		final long savedBinding = bindingGeneration;
 		return () -> {
 			String text = ImageManagerProvider.getImageManager()
 					.convertToOriginalPathFromPathUsedForHtml(savedOwner, editorText);
 			Object currentValue = savedOwner.eGet(savedFeature);
-			if (text != null && !text.equals(currentValue)) {
-				savedStrategy.save(text, savedOwner, savedFeature);
-				// Saving images may replace base64 data with a resource path.
-				// Never reload or notify a widget which has since been rebound.
-				if (owner == savedOwner && feature == savedFeature && getSaveStrategy() == savedStrategy) {
-					Object newValue = savedOwner.eGet(savedFeature);
-					if (currentValue != newValue) {
-						loadContent();
-					}
-
-					// Notifies listeners that the save has been done
-					firePropertyChangeEvent(new PropertyChangeEvent(this, WIDGET_SAVED_PROP, null, null));
+			if (text == null || text.equals(currentValue)) {
+				return;
+			}
+			savedStrategy.save(text, savedOwner, savedFeature);
+			if (bindingGeneration != savedBinding || getSaveStrategy() != savedStrategy) {
+				return;
+			}
+			Object newValue = savedOwner.eGet(savedFeature);
+			if (Objects.equals(currentValue, newValue)) {
+				return;
+			}
+			// A precommit listener can replace an embedded image with a resource path.
+			if (!Objects.equals(text, newValue)) {
+				if (fromBrowserCallback) {
+					refreshAfterBrowserSave(() -> {
+						if (bindingGeneration == savedBinding && getSaveStrategy() == savedStrategy
+								&& Objects.equals(newValue, savedOwner.eGet(savedFeature))
+								&& editorText.equals(getText())) {
+							loadContent();
+						}
+					});
+				} else {
+					loadContent();
 				}
 			}
+			firePropertyChangeEvent(new PropertyChangeEvent(this, WIDGET_SAVED_PROP, null, null));
 		};
+	}
+
+	/** Browser widgets can override this to check permissions without evaluating JavaScript. */
+	protected boolean isEditableForBrowserSave() {
+		return isEditable();
+	}
+
+	/** Schedule browser reconciliation after the current browser callback. */
+	protected void refreshAfterBrowserSave(Runnable refresh) {
+		refresh.run();
 	}
 
 	@Override
@@ -187,10 +219,14 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 
 	@Override
 	public void propertyChange(PropertyChangeEvent evt) {
+		// Save and dirty-state notifications carry no HTML. Reading a sibling browser
+		// here would re-enter WebView2 while the originating callback is running.
+		if (!(evt.getNewValue() instanceof String newValue)) {
+			return;
+		}
 		MDERichTextWidget source = (MDERichTextWidget) evt.getSource();
 		if (source != this && source.getElement() != null && source.getFeature() != null
 				&& source.getElement().equals(getElement()) && source.getFeature().equals(getFeature())) {
-			String newValue = (String) evt.getNewValue();
 			String currentText = getText();
 			if (currentText != null && !currentText.equals(newValue)) {
 				setText(newValue);

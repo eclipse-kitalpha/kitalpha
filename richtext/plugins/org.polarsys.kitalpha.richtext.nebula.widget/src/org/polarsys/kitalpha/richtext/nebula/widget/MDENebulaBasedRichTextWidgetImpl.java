@@ -53,6 +53,8 @@ public class MDENebulaBasedRichTextWidgetImpl extends BrowserBasedMDERichTextWid
 
 	private boolean editorReady = false;
 
+	private Boolean requestedEditable;
+
 	private String baseHrefPath = null;
 
 	// As a performance improvement, the widget should NOT listen to all change
@@ -327,8 +329,36 @@ public class MDENebulaBasedRichTextWidgetImpl extends BrowserBasedMDERichTextWid
 
 	@Override
 	public void setEditable(boolean editable) {
+		// Do not accept changes after a revocation, even while the editor is loading.
+		requestedEditable = false;
 		if (isReady() && !editor.isDisposed()) {
 			editor.setEditable(editable);
+		}
+		requestedEditable = editable;
+	}
+
+	@Override
+	protected boolean isEditableForBrowserSave() {
+		if (!isReady() || editor.isDisposed()) {
+			return false;
+		}
+		if (!"edge".equals(getBrowser().getBrowserType())) { //$NON-NLS-1$
+			return isEditable();
+		}
+		// Edge returns null for nested evaluations, which Nebula treats as editable.
+		return requestedEditable != null ? requestedEditable
+				: !Boolean.TRUE.equals(configuration.getAllOptions().get(MDERichTextConstants.READ_ONLY_MODE));
+	}
+
+	@Override
+	protected void refreshAfterBrowserSave(Runnable refresh) {
+		Browser browser = getBrowser();
+		if (browser != null && !browser.isDisposed()) {
+			browser.getDisplay().asyncExec(() -> {
+				if (!browser.isDisposed() && !editor.isDisposed()) {
+					refresh.run();
+				}
+			});
 		}
 	}
 

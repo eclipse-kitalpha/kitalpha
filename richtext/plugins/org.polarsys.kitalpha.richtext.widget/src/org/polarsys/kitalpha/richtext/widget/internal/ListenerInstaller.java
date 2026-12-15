@@ -339,7 +339,7 @@ public class ListenerInstaller {
 				if (Platform.OS_WIN32.equals(Platform.getOS())) {
 					// Use the HTML supplied by JavaScript instead of reading browser content
 					// back during this callback. Complete the save before selection can change.
-					widget.getBrowser().getDisplay().syncExec(captureSave(widget, arguments));
+					captureSave(widget, arguments).run();
 				} else if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
 					Display.getCurrent().asyncExec(new Runnable() {
 
@@ -427,10 +427,10 @@ public class ListenerInstaller {
 		new BrowserFunction(widget.getBrowser(), "onChangeEvent") { //$NON-NLS-1$
 			@Override
 			public Object function(Object[] arguments) {
-                if (Platform.OS_WIN32.equals(Platform.getOS())) {
-                    // Use a Runnable in SyncExec to save changes preventing loss on selection change
-					Runnable save = captureSave(widget, arguments);
-					widget.getBrowser().getDisplay().syncExec(() -> saveOnChange(save));
+				if (Platform.OS_WIN32.equals(Platform.getOS())) {
+					// BrowserFunction already runs on the UI thread. Complete the write before
+					// a selection change can rebind the widget.
+					saveOnChange(captureSave(widget, arguments));
 				} else if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
 					Display.getCurrent().asyncExec(new Runnable() {
 
