@@ -153,9 +153,10 @@ public interface MDERichTextWidget extends PropertyChangeListener {
 	/**
 	 * Capture the current binding and save strategy for the supplied HTML without
 	 * reading that content back from the browser. Both this method and the returned
-	 * operation must run on the UI thread, as checking editability can access the browser.
+	 * operation must run on the UI thread.
 	 * The operation saves the captured binding even if the widget has since been rebound.
-	 * If the binding is still current, it may reload the widget and access the browser.
+	 * If saving rewrites the submitted HTML, the widget may refresh the current binding
+	 * after the browser callback returns.
 	 * Loading, read-only or unbound widgets return a no-op operation.
 	 *
 	 * @param editorText the HTML content, or {@code null} when unavailable
