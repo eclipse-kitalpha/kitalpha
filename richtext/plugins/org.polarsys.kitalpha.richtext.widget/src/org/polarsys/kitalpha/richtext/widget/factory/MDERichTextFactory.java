@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2023 Thales Global Services S.A.S.
+ * Copyright (c) 2017, 2026 Thales Global Services S.A.S.
  *  This program and the accompanying materials are made available under the
  *  terms of the Eclipse Public License 2.0 which is available at
  *  http://www.eclipse.org/legal/epl-2.0
@@ -11,18 +11,10 @@
  ******************************************************************************/
 package org.polarsys.kitalpha.richtext.widget.factory;
 
-import org.eclipse.core.commands.Command;
-import org.eclipse.core.commands.ExecutionEvent;
-import org.eclipse.core.commands.ExecutionException;
-import org.eclipse.core.commands.IExecutionListener;
-import org.eclipse.core.commands.NotHandledException;
 import org.eclipse.core.runtime.Assert;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.nebula.widgets.richtext.RichTextEditorConfiguration;
 import org.eclipse.swt.widgets.Composite;
-import org.eclipse.ui.IWorkbenchCommandConstants;
-import org.eclipse.ui.PlatformUI;
-import org.eclipse.ui.commands.ICommandService;
 import org.polarsys.kitalpha.richtext.common.intf.MDERichTextWidget;
 import org.polarsys.kitalpha.richtext.common.util.MDERichTextHelper;
 import org.polarsys.kitalpha.richtext.nebula.widget.MDENebulaBasedRichTextWidget;
@@ -33,6 +25,7 @@ import org.polarsys.kitalpha.richtext.widget.MDERichtextWidgetImpl;
 import org.polarsys.kitalpha.richtext.widget.editor.tools.OpenInEditorHandler;
 import org.polarsys.kitalpha.richtext.widget.helper.MDERichtextWidgetHelper;
 import org.polarsys.kitalpha.richtext.widget.internal.Activator;
+import org.polarsys.kitalpha.richtext.widget.internal.RichTextSaveListener;
 import org.polarsys.kitalpha.richtext.widget.tools.handlers.AddImageHandler;
 import org.polarsys.kitalpha.richtext.widget.tools.handlers.AddLinkHandler;
 import org.polarsys.kitalpha.richtext.widget.tools.handlers.ClearContentHandler;
@@ -156,104 +149,35 @@ public class MDERichTextFactory {
 		return widget;
 	}
 	
-	public MDERichTextWidget createMinimalRichTextWidget(Composite parent){
-		
-		if (MDERichTextConfigurableFactory.isConfigurableRTEActivated())
-		{
-			MDERichTextConfigurableFactory configurableFactory = new MDERichTextConfigurableFactory();
-			return configurableFactory.createPreferencesCompliantRichTextWidget(parent);
+	public MDERichTextWidget createMinimalRichTextWidget(Composite parent) {
+		return createMinimalWidget(parent, -1);
+	}
+
+	public MDERichTextWidget createMinimalRichTextWidget(Composite parent, int style) {
+		return createMinimalWidget(parent, style);
+	}
+
+	private MDERichTextWidget createMinimalWidget(Composite parent, int style) {
+		MDERichTextWidget widget;
+		boolean configurable = MDERichTextConfigurableFactory.isConfigurableRTEActivated();
+		if (configurable) {
+			widget = new MDERichTextConfigurableFactory().createPreferencesCompliantRichTextWidget(parent);
+		} else {
+			initializeMDEMinimalToolbar();
+			removeUselessItemFromToolbar();
+			MDERichtextWidgetImpl minimal = style == -1 ? new MDERichtextWidgetImpl(parent, configuration)
+					: new MDERichtextWidgetImpl(parent, configuration, style);
+			addToolbarItems(minimal);
+			initEditorItemStates(minimal);
+			widget = minimal;
 		}
-		
-		initializeMDEMinimalToolbar();
-		
-		removeUselessItemFromToolbar();
-		
-    MDERichtextWidgetImpl widget = new MDERichtextWidgetImpl(parent, configuration) {
-        IExecutionListener executionListener = null;
-
-        @Override
-        protected void installListeners() {
-            super.installListeners();
-
-            executionListener = new IExecutionListener() {
-                @Override
-                public void preExecute(final String commandId, final ExecutionEvent event) {
-                    if (!isEditorDisposed() && hasFocus()) {
-                        saveContent();
-                    }
-                }
-
-                @Override
-                public void postExecuteSuccess(final String commandId, final Object returnValue) {
-                    if (!isEditorDisposed() && hasFocus()) {
-                        setDirtyStateUpdated(false);
-                    }
-                }
-
-                @Override
-                public void postExecuteFailure(final String commandId, final ExecutionException exception) {
-                    // Do nothing
-                }
-
-                @Override
-                public void notHandled(final String commandId, final NotHandledException exception) {
-                    // Do nothing
-                }
-            };
-
-            // Since minimal rich text widget does not contribute a Saveable, it needs to listen to Save/SaveAll
-            // events itself
-            ICommandService commandSvc = PlatformUI.getWorkbench().getAdapter(ICommandService.class);
-            Command saveCommand = commandSvc.getCommand(IWorkbenchCommandConstants.FILE_SAVE);
-            Command saveAllCommand = commandSvc.getCommand(IWorkbenchCommandConstants.FILE_SAVE_ALL);
-
-            saveCommand.addExecutionListener(executionListener);
-            saveAllCommand.addExecutionListener(executionListener);
-        }
-
-        @Override
-        public void dispose() {
-            if (executionListener != null) {
-                ICommandService commandSvc = PlatformUI.getWorkbench().getAdapter(ICommandService.class);
-                Command saveCommand = commandSvc.getCommand(IWorkbenchCommandConstants.FILE_SAVE);
-                Command saveAllCommand = commandSvc.getCommand(IWorkbenchCommandConstants.FILE_SAVE_ALL);
-
-                saveCommand.removeExecutionListener(executionListener);
-                saveAllCommand.removeExecutionListener(executionListener);
-                executionListener = null;
-            }
-
-            super.dispose();
-        }    };
-		
-		addToolbarItems(widget);
-		
-		initEditorItemStates(widget);
-		
+		// A properties widget does not itself contribute an Eclipse Saveable.
+		if ((!configurable && style == -1) || RichTextSaveListener.usesEdge(widget)) {
+			RichTextSaveListener.install(widget);
+		}
 		return widget;
 	}
-	
-	public MDERichTextWidget createMinimalRichTextWidget(Composite parent, int style){
-		
-		if (MDERichTextConfigurableFactory.isConfigurableRTEActivated())
-		{
-			MDERichTextConfigurableFactory configurableFactory = new MDERichTextConfigurableFactory();
-			return configurableFactory.createPreferencesCompliantRichTextWidget(parent);
-		}
-		
-		initializeMDEMinimalToolbar();
-		
-		removeUselessItemFromToolbar();
-		
-		MDERichtextWidgetImpl widget = new MDERichtextWidgetImpl(parent, configuration, style);
-		
-		addToolbarItems(widget);
-		
-		initEditorItemStates(widget);
-		
-		return widget;
-	}
-	
+
 	private void removeUselessItemFromToolbar() {
 		configuration.removeToolbarItems(MDERichTextConstants.LINK, 
 				MDERichTextConstants.ANCHOR, 

@@ -18,6 +18,7 @@ import java.util.Objects;
 import org.eclipse.core.runtime.Assert;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.sirius.business.api.image.ImageManagerProvider;
 import org.eclipse.sirius.business.api.session.Session;
 import org.eclipse.sirius.business.api.session.SessionManager;
@@ -44,6 +45,14 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 	private SaveStrategy saveStrategy;
 
 	private long bindingGeneration;
+
+	// Only the latest edit is needed. A binding or strategy change ends its lifetime.
+	private PendingEdit pendingContent;
+
+	private record PendingEdit(String html, Object originalValue, Resource resource) {
+	}
+
+	private boolean saving;
 
 	public static final String WIDGET_SAVED_PROP = "widgetSaved";
 
@@ -77,16 +86,16 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 
 	@Override
 	public void bind(EObject owner, EStructuralFeature feature) {
-		// https://bugs.polarsys.org/show_bug.cgi?id=1952
-		// Before changing the owner and the feature of this widget
-		// to a new EObject element and a new structure
-		// must save the content of the current element and the current feature
-		// if they are not NULL
-		if (this.owner != null && this.feature != null && this.owner != owner && hasFocus()) {
-		  Session session = SessionManager.INSTANCE.getSession(this.owner);
-      if(session != null) {
-        saveContent();
-      }			
+		// Capella reuses this widget. Commit the previous description while its
+		// save strategy is still installed, even when Edge cannot report focus.
+		if (pendingContent != null) {
+			flushPendingContent();
+			pendingContent = null;
+		} else if (!saving && this.owner != null && this.feature != null && this.owner != owner && hasFocus()) {
+			Session session = SessionManager.INSTANCE.getSession(this.owner);
+			if (session != null) {
+				saveContent();
+			}
 		}
 
 		bindingGeneration++;
@@ -100,6 +109,7 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 
 	@Override
 	public void loadContent() {
+		pendingContent = null;
 		setIsLoading(true);
 		areNotNull(getElement(), getFeature());
 		Object value = getElement().eGet(getFeature());
@@ -113,15 +123,40 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 
 	@Override
 	public final void saveContent() {
-		// This avoids a potential infinite loop
-		// Indeed loadContent will trigger onChangeEvent that will call this method
-		// again. Unfortunately, the text value is not effectively set at that time. So
-		// getText() return a different value than the one stored in the model hence
-		// getSaveStrategy().save(...) is called again.
-		if (!isLoading()) {
+		// Loading and model notifications can trigger another change before the save returns.
+		if (!isLoading() && !saving) {
 			areNotNull(getElement(), getFeature());
-			captureSave(getText(), false).run();
+			if (pendingContent != null) {
+				flushPendingContent();
+			} else {
+				captureSave(getText(), false).run();
+			}
 		}
+	}
+
+	/** Remember a subsequent change without opening another model transaction. */
+	public final void recordPendingContent(String html) {
+		if (html != null && !saving && !isLoading() && owner != null && feature != null && isEditableForBrowserSave()) {
+			if (pendingContent == null) {
+				pendingContent = new PendingEdit(html, owner.eGet(feature), owner.eResource());
+			} else {
+				pendingContent = new PendingEdit(html, pendingContent.originalValue(), pendingContent.resource());
+			}
+		}
+	}
+
+	/** Apply the latest change before the workbench saves the session, without reading the browser. */
+	public final void flushPendingContent() {
+		if (pendingContent == null || saving) {
+			return;
+		}
+		if (owner.eResource() != pendingContent.resource() || owner.eIsProxy()
+				|| !Objects.equals(pendingContent.originalValue(), owner.eGet(feature))) {
+			// Detachment, a model refresh or undo superseded the buffered edit.
+			pendingContent = null;
+			return;
+		}
+		createSaveOperation(pendingContent.html()).run();
 	}
 
 	@Override
@@ -130,7 +165,7 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 	}
 
 	private Runnable captureSave(String editorText, boolean fromBrowserCallback) {
-		if (isLoading() || editorText == null || owner == null || feature == null
+		if (saving || isLoading() || editorText == null || owner == null || feature == null
 				|| !(fromBrowserCallback ? isEditableForBrowserSave() : isEditable())) {
 			return () -> { };
 		}
@@ -138,26 +173,42 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 		final EStructuralFeature savedFeature = feature;
 		final SaveStrategy savedStrategy = getSaveStrategy();
 		final long savedBinding = bindingGeneration;
+		final PendingEdit pendingAtCapture = pendingContent;
 		return () -> {
 			String text = ImageManagerProvider.getImageManager()
 					.convertToOriginalPathFromPathUsedForHtml(savedOwner, editorText);
 			Object currentValue = savedOwner.eGet(savedFeature);
-			if (text == null || text.equals(currentValue)) {
+			if (text == null) {
 				return;
 			}
-			savedStrategy.save(text, savedOwner, savedFeature);
+			boolean changed = !text.equals(currentValue);
+			if (changed) {
+				saving = true;
+				try {
+					savedStrategy.save(text, savedOwner, savedFeature);
+				} finally {
+					saving = false;
+				}
+			}
 			if (bindingGeneration != savedBinding || getSaveStrategy() != savedStrategy) {
 				return;
 			}
 			Object newValue = savedOwner.eGet(savedFeature);
-			if (Objects.equals(currentValue, newValue)) {
+			if (changed && Objects.equals(currentValue, newValue)) {
+				// The strategy declined the write. Keep the edit available for a retry.
+				return;
+			}
+			if (pendingContent == pendingAtCapture) {
+				pendingContent = null;
+			}
+			if (!changed) {
 				return;
 			}
 			// A precommit listener can replace an embedded image with a resource path.
 			if (!Objects.equals(text, newValue)) {
 				if (fromBrowserCallback) {
 					refreshAfterBrowserSave(() -> {
-						if (bindingGeneration == savedBinding && getSaveStrategy() == savedStrategy
+						if (pendingContent == null && bindingGeneration == savedBinding && getSaveStrategy() == savedStrategy
 								&& Objects.equals(newValue, savedOwner.eGet(savedFeature))
 								&& editorText.equals(getText())) {
 							loadContent();
@@ -184,7 +235,10 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 	@Override
 	public final void setSaveStrategy(SaveStrategy strategy) {
 		Assert.isLegal(strategy != null, Messages.RichTextWidget_Common_NullableStrategy_Error);
-		this.saveStrategy = strategy;
+		if (this.saveStrategy != strategy) {
+			pendingContent = null;
+			this.saveStrategy = strategy;
+		}
 	}
 
 	@Override

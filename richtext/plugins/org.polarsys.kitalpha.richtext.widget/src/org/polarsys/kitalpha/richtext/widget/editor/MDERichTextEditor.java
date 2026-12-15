@@ -58,6 +58,7 @@ import org.polarsys.kitalpha.richtext.widget.editor.intf.MDERichTextEditorCallba
 import org.polarsys.kitalpha.richtext.widget.factory.MDERichTextFactory;
 import org.polarsys.kitalpha.richtext.widget.helper.MDERichtextWidgetHelper;
 import org.polarsys.kitalpha.richtext.widget.internal.Activator;
+import org.polarsys.kitalpha.richtext.widget.internal.RichTextSaveListener;
 import org.polarsys.kitalpha.richtext.widget.internal.RichtextEditorResourceSetListener;
 import org.polarsys.kitalpha.richtext.widget.internal.extension.MDERichTextExtensionManager;
 
@@ -168,7 +169,7 @@ public class MDERichTextEditor extends EditorPart
 	@Override
 	public void doSave(IProgressMonitor monitor) {
 		if (!isDeactivate()) {
-			widget.saveContent();
+			RichTextSaveListener.saveBeforeSession(widget);
 			doSaveCallback(widget);
 			firePropertyChange(PROP_DIRTY);
 			firePropertyChange(PROP_TITLE);
@@ -256,6 +257,10 @@ public class MDERichTextEditor extends EditorPart
 		parent.setLayout(new GridLayout());
 		this.widget = getRichTextFactory().createEditorRichTextWidget(parent);
 		this.widget.addPropertyChangeListener(this);
+		if (RichTextSaveListener.usesEdge(widget)) {
+			// Save All may persist this session from a different editor first.
+			RichTextSaveListener.install(widget);
+		}
 
 		MDERichTextEditorInput input = (MDERichTextEditorInput) getEditorInput();
 		this.widget.setSaveStrategy(input.getSaveStrategy());
@@ -266,6 +271,10 @@ public class MDERichTextEditor extends EditorPart
 	@Override
 	public void setFocus() {
 		if (!isDeactivate()) {
+			if (RichTextSaveListener.usesEdge(widget)) {
+				// Reloading the model on activation must not discard in-progress typing.
+				RichTextSaveListener.saveBeforeSession(widget);
+			}
 			widget.setFocus();
 			widget.loadContent();
 		}
