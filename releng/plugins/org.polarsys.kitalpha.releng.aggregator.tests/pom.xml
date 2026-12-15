@@ -41,6 +41,7 @@
 		<module>../../../architecture description/core/tests/org.polarsys.kitalpha.ad.viewpoint.tests</module>
 		<module>../../../transposer/tests/plugins/junits/org.polarsys.kitalpha.transposer.junit.tests</module>
 		<module>../../../massactions/tests/plugins/org.polarsys.kitalpha.massactions.junit.tests</module>
+		<module>../../../richtext/tests/org.polarsys.kitalpha.richtext.tests</module>
 		<module>../../../sirius/tests/plugins/org.polarsys.kitalpha.sirius.rotativeimage.junit.tests</module>
 		
 		<!--  Not activated tests -->
