@@ -1,0 +1,12 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: Kitalpha Rich Text Tests
+Bundle-Vendor: Eclipse Kitalpha
+Bundle-SymbolicName: org.polarsys.kitalpha.richtext.tests
+Automatic-Module-Name: org.polarsys.kitalpha.richtext.tests
+Bundle-Version: 7.1.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-17
+Require-Bundle: org.junit,
+ org.eclipse.emf.ecore,
+ org.eclipse.swt,
+ org.polarsys.kitalpha.richtext.common
