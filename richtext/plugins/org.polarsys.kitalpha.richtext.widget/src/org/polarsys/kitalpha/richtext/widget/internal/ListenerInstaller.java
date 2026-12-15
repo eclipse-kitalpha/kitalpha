@@ -48,10 +48,9 @@ import org.xml.sax.helpers.DefaultHandler;
  */
 public class ListenerInstaller {
 
-	private Runnable captureSave(MDENebulaBasedRichTextWidget widget, Object[] arguments) {
-		String text = arguments != null && arguments.length > 0 && arguments[0] instanceof String
+	private String editorContent(Object[] arguments) {
+		return arguments != null && arguments.length > 0 && arguments[0] instanceof String
 				? (String) arguments[0] : null;
-		return widget.createSaveOperation(text);
 	}
 
 	/**
@@ -339,7 +338,7 @@ public class ListenerInstaller {
 				if (Platform.OS_WIN32.equals(Platform.getOS())) {
 					// Use the HTML supplied by JavaScript instead of reading browser content
 					// back during this callback. Complete the save before selection can change.
-					captureSave(widget, arguments).run();
+					widget.createSaveOperation(editorContent(arguments)).run();
 				} else if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
 					Display.getCurrent().asyncExec(new Runnable() {
 
@@ -428,9 +427,13 @@ public class ListenerInstaller {
 			@Override
 			public Object function(Object[] arguments) {
 				if (Platform.OS_WIN32.equals(Platform.getOS())) {
-					// BrowserFunction already runs on the UI thread. Complete the write before
-					// a selection change can rebind the widget.
-					saveOnChange(captureSave(widget, arguments));
+					String html = editorContent(arguments);
+					if (widget.isDirtyStateUpdated() && RichTextSaveListener.usesEdge(widget)) {
+						// Keep the first write for the session lock, then coalesce edits until Save or blur.
+						((AbstractMDERichTextWidget) widget).recordPendingContent(html);
+					} else {
+						saveOnChange(widget.createSaveOperation(html));
+					}
 				} else if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
 					Display.getCurrent().asyncExec(new Runnable() {
 
