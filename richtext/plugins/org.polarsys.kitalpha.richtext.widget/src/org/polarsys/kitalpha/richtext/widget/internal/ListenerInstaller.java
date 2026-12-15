@@ -427,14 +427,10 @@ public class ListenerInstaller {
 		new BrowserFunction(widget.getBrowser(), "onChangeEvent") { //$NON-NLS-1$
 			@Override
 			public Object function(Object[] arguments) {
-				if (Platform.OS_WIN32.equals(Platform.getOS())) {
-					if (!widget.isDirtyStateUpdated()) {
-						// Use the HTML supplied by JavaScript instead of reading browser content
-						// back during this callback. Save synchronously: deferring the save can
-						// reload content while typing and move the caret.
-						Runnable save = captureSave(widget, arguments);
-						widget.getBrowser().getDisplay().syncExec(() -> saveOnChange(save));
-					}
+                if (Platform.OS_WIN32.equals(Platform.getOS())) {
+                    // Use a Runnable in SyncExec to save changes preventing loss on selection change
+					Runnable save = captureSave(widget, arguments);
+					widget.getBrowser().getDisplay().syncExec(() -> saveOnChange(save));
 				} else if (Platform.OS_LINUX.equals(Platform.getOS()) && !Boolean.getBoolean("org.polarsys.kitalpha.richtext.webkit.gtk.compatibility.workaround.disable")) {
 					Display.getCurrent().asyncExec(new Runnable() {
 
