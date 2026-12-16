@@ -28,6 +28,10 @@ import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.emf.transaction.NotificationFilter;
+import org.eclipse.emf.transaction.ResourceSetChangeEvent;
+import org.eclipse.emf.transaction.ResourceSetListener;
+import org.eclipse.emf.transaction.ResourceSetListenerImpl;
 import org.eclipse.emf.transaction.TransactionalEditingDomain;
 import org.eclipse.emf.transaction.util.TransactionUtil;
 import org.eclipse.jface.viewers.ISelection;
@@ -53,6 +57,7 @@ import org.eclipse.ui.views.properties.tabbed.TabbedPropertySheetPage;
 import org.polarsys.kitalpha.richtext.common.impl.AbstractMDERichTextWidget;
 import org.polarsys.kitalpha.richtext.common.intf.MDERichTextWidget;
 import org.polarsys.kitalpha.richtext.common.util.MDERichTextHelper;
+import org.polarsys.kitalpha.richtext.nebula.widget.MDENebulaBasedRichTextWidget;
 import org.polarsys.kitalpha.richtext.nebula.widget.MDENebulaBasedRichTextWidgetImpl;
 import org.polarsys.kitalpha.richtext.widget.editor.intf.MDERichTextEditorCallback;
 import org.polarsys.kitalpha.richtext.widget.factory.MDERichTextFactory;
@@ -78,6 +83,9 @@ public class MDERichTextEditor extends EditorPart
 	private static final RichtextEditorResourceSetListener closeEditorResourceSetListener = new RichtextEditorResourceSetListener();
 
 	private MDERichTextWidget widget;
+
+	private TransactionalEditingDomain contentEditingDomain;
+	private ResourceSetListener contentListener;
 	
 	private boolean activateState = false;
 	
@@ -265,7 +273,47 @@ public class MDERichTextEditor extends EditorPart
 		MDERichTextEditorInput input = (MDERichTextEditorInput) getEditorInput();
 		this.widget.setSaveStrategy(input.getSaveStrategy());
 		widget.bind(input.getElement(), input.getFeature());
+		registerContentListener(input);
 		this.parent.addDisposeListener(disposeListener);
+	}
+
+	private void registerContentListener(MDERichTextEditorInput input) {
+		EObject element = input.getElement();
+		contentEditingDomain = TransactionUtil.getEditingDomain(element);
+		if (contentEditingDomain == null) {
+			return;
+		}
+
+		Display display = parent.getDisplay();
+		NotificationFilter filter = NotificationFilter.createNotifierFilter(element)
+				.and(NotificationFilter.createFeatureFilter(input.getFeature())).and(NotificationFilter.NOT_TOUCH);
+		contentListener = new ResourceSetListenerImpl(filter) {
+			@Override
+			public boolean isPostcommitOnly() {
+				return true;
+			}
+
+			@Override
+			public void resourceSetChanged(ResourceSetChangeEvent event) {
+				if (!display.isDisposed()) {
+					display.asyncExec(MDERichTextEditor.this::refreshContentFromModel);
+				}
+			}
+		};
+		contentEditingDomain.addResourceSetListener(contentListener);
+	}
+
+	private void refreshContentFromModel() {
+		if (contentListener == null || isDeactivate() || parent.isDisposed() || widget.getElement().eResource() == null
+				|| (widget instanceof MDENebulaBasedRichTextWidget nebula && nebula.isEditorDisposed())) {
+			return;
+		}
+		if (widget instanceof AbstractMDERichTextWidget richText) {
+			richText.loadContentIfChanged();
+		} else {
+			widget.loadContent();
+		}
+		firePropertyChange(PROP_DIRTY);
 	}
 
 	@Override
@@ -282,6 +330,11 @@ public class MDERichTextEditor extends EditorPart
 
 	@Override
 	public void dispose() {
+		if (contentListener != null) {
+			contentEditingDomain.removeResourceSetListener(contentListener);
+			contentListener = null;
+			contentEditingDomain = null;
+		}
 		if (null != propertySheetPage) {
 			propertySheetPage.dispose();
 			propertySheetPage = null;

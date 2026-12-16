@@ -49,6 +49,8 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 	// Only the latest edit is needed. A binding or strategy change ends its lifetime.
 	private PendingEdit pendingContent;
 
+	private Object lastKnownModelValue;
+
 	private record PendingEdit(String html, Object originalValue, Resource resource) {
 	}
 
@@ -112,13 +114,19 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 		pendingContent = null;
 		setIsLoading(true);
 		areNotNull(getElement(), getFeature());
-		Object value = getElement().eGet(getFeature());
-		String text = (String) ((value instanceof String) ? value : ""); //$NON-NLS-1$
+		lastKnownModelValue = getElement().eGet(getFeature());
+		String text = lastKnownModelValue instanceof String value ? value : ""; //$NON-NLS-1$
 
 		text = ImageManagerProvider.getImageManager().computeAndConvertPathsToHtmlFromOriginal(getElement(), text);
 
 		setText(text);
 		setIsLoading(false);
+	}
+
+	public final void loadContentIfChanged() {
+		if (!Objects.equals(lastKnownModelValue, getElement().eGet(getFeature()))) {
+			loadContent();
+		}
 	}
 
 	@Override
@@ -204,6 +212,7 @@ public abstract class AbstractMDERichTextWidget implements MDERichTextWidget {
 			if (!changed) {
 				return;
 			}
+			lastKnownModelValue = newValue;
 			// A precommit listener can replace an embedded image with a resource path.
 			if (!Objects.equals(text, newValue)) {
 				if (fromBrowserCallback) {

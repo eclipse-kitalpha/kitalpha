@@ -118,6 +118,34 @@ public class RichTextSaveTestSuite {
 	}
 
 	@Test
+	public void externalModelChangeRefreshesDisplayedContent() {
+		widget.setText("obsolete");
+		widget.recordPendingContent("obsolete");
+		element.setName("external");
+		widget.loadContentIfChanged();
+		assertEquals("external", widget.getText());
+		widget.flushPendingContent();
+		assertTrue(writes.isEmpty());
+
+		element.setName(null);
+		widget.loadContentIfChanged();
+		assertEquals("", widget.getText());
+	}
+
+	@Test
+	public void refreshAfterOwnCommitPreservesNewerTyping() {
+		widget.setText("first");
+		widget.createSaveOperation("first").run();
+		widget.setText("second");
+		widget.recordPendingContent("second");
+
+		widget.loadContentIfChanged();
+		assertEquals("second", widget.getText());
+		widget.flushPendingContent();
+		assertEquals(List.of("first", "second"), writes);
+	}
+
+	@Test
 	public void detachedElementIsNotModifiedBySaveAll() {
 		Resource resource = new ResourceImpl();
 		resource.getContents().add(element);
