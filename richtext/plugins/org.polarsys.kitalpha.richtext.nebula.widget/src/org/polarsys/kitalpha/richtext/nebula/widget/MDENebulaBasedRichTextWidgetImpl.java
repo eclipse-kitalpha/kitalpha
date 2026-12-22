@@ -457,8 +457,22 @@ public class MDENebulaBasedRichTextWidgetImpl extends BrowserBasedMDERichTextWid
 	@Override
 	public void addToolbarItem(String name, String command, String label, String toolbar, URL iconPath,
 			MDERichTextToolbarItemHandler handler) {
-		MDEToolbarItem item = new MDEToolbarItem(this, name, command, label, toolbar, iconPath, handler);
+		MDEToolbarItem item = new MDEToolbarItem(this, name, command, escapeToolbarLabel(label), toolbar, iconPath,
+				handler);
 		configuration.addToolbarButton(item);
+	}
+
+	private static String escapeToolbarLabel(String label) {
+		// Nebula inserts the label verbatim into a single-quoted JavaScript string.
+		if (label == null) {
+			return null;
+		}
+		return label.replace("\\", "\\\\")
+				.replace("'", "\\'")
+				.replace("\r", "\\r")
+				.replace("\n", "\\n")
+				.replace("\u2028", "\\u2028")
+				.replace("\u2029", "\\u2029");
 	}
 
 	@Override
